@@ -1,10 +1,17 @@
 #include <Arduino.h>
 #include <SPI.h>
+#include <WiFi.h>
 #include <TFT_eSPI.h>
 #include <Adafruit_GC9A01A.h>
+#include <FT6336U.h>  //touch controller
+
 
 #include "Network_manager.h"
 #include "ATC.h"
+#include "RoundDisplay.h"
+#include "Splash.h"
+#include "Power.h"
+#include "aircraft_images_structured.h"
 
 #include "PHX_TAC_480x350.h"
 #include "phx_class_B_map.h"
@@ -22,14 +29,22 @@ bool sampling = true;
 #define GC_DC   16   // board label A2
 #define GC_RST  18   // board label A0
 
+#define SDA_PIN SDA //default pins
+#define SCL_PIN SCL
+#define RST_PIN 9
+#define INT_PIN 6
+
 SPIClass gcSPI(FSPI);  // second SPI peripheral, separate from TFT_eSPI's HSPI
 
 
 // Note the argument order for this constructor: (spi, DC, CS, RST)
 Adafruit_GC9A01A gc(&gcSPI, GC_DC, GC_CS, GC_RST);
 
+FT6336U cap_touch(SDA_PIN, SCL_PIN, RST_PIN, INT_PIN);
+
 Network_manager net;  //create a network manager object
-ATC atc(net, tft); //send reference to current network manager
+RoundDisplay roundScreen(gc);  //draws on the round display from its own task
+ATC atc(net, tft, cap_touch, roundScreen); //send reference to current network manager
 
 //-------------------------------------------------------------
 
@@ -45,18 +60,22 @@ void randomtargets(int num)
 void setup() {
   Serial.begin(115200);
 
+  powerBegin();         // on/off button on A3
+
   // Display 1
   tft.init();
   tft.setRotation(3); //landscape turned 270 degrees
+
+  cap_touch.begin();  //fire up the touch interface
+  cap_touch.write_g_mode(pollingMode);   // INT stays LOW for as long as a finger is down
+
   atc.begin();          // after init and rotation initialize the canvas
 
-  tft.fillScreen(tft.color565(0,255,0));
-
-  tft.fillCircle(10,10,5,TFT_RED);  //upper left
-  tft.fillCircle(470,310,5,TFT_BLUE); //lower right
+  
   tft.setSwapBytes(true);
+  showSplash(tft);      // stays up until the first aircraft arrive
   //tft.pushImage(0,0,480,350,PHX_TAC_480x350);
-  tft.pushImage(0,0,480,320,phx_class_B_map);
+  //tft.pushImage(0,0,480,320,phx_class_B_map);
   
 
   // Display 2: start the bus on our pins BEFORE gc.begin()
@@ -67,13 +86,13 @@ void setup() {
   gc.setRotation(3);
   gc.fillScreen(GC9A01A_BLACK);
   gc.drawCircle(120, 120, 118, GC9A01A_GREEN);
-  gc.fillCircle(120, 120, 4, GC9A01A_RED);
-
-
-  gc.fillCircle(50,50,5,GC9A01A_RED);
-
+  roundScreen.begin();   // from here on, only roundScreen draws on gc
+  
+  
  
+  splashStatus(tft, "Connecting to WiFi...");
   net.connectWifi();  //get on the network
+  splashStatus(tft, WiFi.status()==WL_CONNECTED ? "Finding aircraft..." : "No WiFi connection");
 
   
   
@@ -83,18 +102,15 @@ void setup() {
 
 void loop() {
 
+  powerCheck(tft, roundScreen);   // on/off button
 
 
-  if (Serial.available()) {
-        char c = Serial.read();
-        if (c == 's') sampling = false;   // stop
-        if (c == 'g') sampling = true;    // go
-    }
+  
+  atc.getTargets(); //samples on the sweepInterval
 
-
-    if(sampling)
-      atc.getTargets(); //samples on the sweepInterval
-
+    
+  
+  
 
 
 }
