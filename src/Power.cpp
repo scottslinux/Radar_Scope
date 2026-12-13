@@ -7,6 +7,7 @@
 
 static const gpio_num_t BUTTON=(gpio_num_t)A3;      // HIGH while touched
 static const gpio_num_t BACKLIGHT=(gpio_num_t)TFT_BL;
+static const gpio_num_t POWER_LED=(gpio_num_t)A4;   // red LED in the rocker, via 330 ohm
 static const unsigned long HOLD_MS=100;             // ignore anything shorter
 
 static bool released=false;         // the touch that turned us on doesn't count
@@ -18,7 +19,12 @@ void powerBegin()
     // take the pins back from sleep mode
     rtc_gpio_deinit(BUTTON);
     gpio_hold_dis(BACKLIGHT);
+    gpio_hold_dis(POWER_LED);
     pinMode(BUTTON,INPUT_PULLDOWN);
+
+    // power LED on for as long as we're awake
+    pinMode(POWER_LED,OUTPUT);
+    digitalWrite(POWER_LED,HIGH);
 }
 //-----------------------------------------------------
 void powerCheck(TFT_eSPI& tft, RoundDisplay& round)
@@ -53,6 +59,10 @@ void powerOff(TFT_eSPI& tft, RoundDisplay& round)
     pinMode(BACKLIGHT,OUTPUT);
     digitalWrite(BACKLIGHT,LOW);
     gpio_hold_en(BACKLIGHT);
+
+    // and the power LED
+    digitalWrite(POWER_LED,LOW);
+    gpio_hold_en(POWER_LED);
 
     // wait for the finger to lift, or it would turn straight back on
     unsigned long low=millis();
